@@ -8,6 +8,8 @@
   <meta name="theme-color" content="#060d1a" />
   <meta property="og:title" content="QuickPick AI — Smart Produce Grading &amp; Sorting" />
   <meta property="og:description" content="One photo → detect, grade A/B/C, price in ₹/kg and route to a sorting bin. Runs entirely in your browser." />
+  <meta property="og:url" content="https://quickpickai.netlify.app/" />
+  <link rel="canonical" href="https://quickpickai.netlify.app/" />
   <style>
     :root {
       --bg: #060d1a;
@@ -957,6 +959,8 @@
     .footer { padding: 24px 0 34px; border-top: 1px solid var(--line); color: var(--muted-2); font-size: 0.76rem; }
     .footer-inner { display: flex; justify-content: space-between; gap: 10px 20px; flex-wrap: wrap; }
     .footer b { color: var(--muted); font-weight: 700; }
+    .footer a { color: var(--muted); text-decoration: none; }
+    .footer a:hover, .footer a:focus-visible { color: var(--text); text-decoration: underline; }
 
     @media (max-width: 1020px) {
       .steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -1476,7 +1480,7 @@
 
 <footer class="footer">
   <div class="wrap footer-inner">
-    <span><b>QuickPick AI</b> — Smart Produce Grading &amp; Sorting</span>
+    <span><b>QuickPick AI</b> — Smart Produce Grading &amp; Sorting · <a href="https://quickpickai.netlify.app/" target="_blank" rel="noopener noreferrer">quickpickai.netlify.app</a></span>
     <span>Client-side YOLO11m · ONNX Runtime Web</span>
   </div>
 </footer>
