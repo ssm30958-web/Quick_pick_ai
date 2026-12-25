@@ -1,0 +1,16 @@
+# Data & base weights
+/data/
+/weights/
+/yolo11m.pt
+
+# Secrets — never commit
+.env
+*.pem
+
+# Python cache & virtualenv
+__pycache__/
+*.pyc
+/venv/
+
+# Training output — regenerated, too big to commit
+/runs/

@@ -1,0 +1,738 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>QuickPick AI — Produce Grading & Sorting</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --bg: #0B1020;
+    --panel: #141B30;
+    --panel-2: #1B2440;
+    --line: #26304D;
+    --text: #E8EDF7;
+    --muted: #8A93A8;
+    --green: #22C55E;
+    --amber: #F5B942;
+    --red: #F87171;
+    --radius: 16px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    min-height: 100vh;
+  }
+
+  /* ---------- Top bar ---------- */
+  .topbar {
+    position: sticky; top: 0; z-index: 10;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 14px 22px;
+    background: rgba(11, 16, 32, 0.86);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--line);
+  }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; letter-spacing: -0.3px; font-size: 18px; }
+  .brand .logo {
+    width: 30px; height: 30px; border-radius: 9px;
+    background: linear-gradient(135deg, var(--green), #0ea5e9);
+    display: grid; place-items: center; color: #04140a; font-size: 15px; font-weight: 900;
+  }
+  .brand span.accent { color: var(--green); }
+  .pill {
+    display: inline-flex; align-items: center; gap: 8px;
+    font-size: 12.5px; font-weight: 600;
+    padding: 7px 12px; border-radius: 999px;
+    border: 1px solid var(--line); background: var(--panel);
+    white-space: nowrap;
+  }
+  .pill .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+  .pill.ready .dot { background: var(--green); animation: pulse-green 1.8s infinite; }
+  .pill.loading .dot { background: var(--amber); animation: pulse-amber 1.2s infinite; }
+  .pill.down .dot { background: var(--red); }
+  @keyframes pulse-green {
+    0% { box-shadow: 0 0 0 0 rgba(34,197,94,.55); }
+    70% { box-shadow: 0 0 0 8px rgba(34,197,94,0); }
+    100% { box-shadow: 0 0 0 0 rgba(34,197,94,0); }
+  }
+  @keyframes pulse-amber {
+    0% { box-shadow: 0 0 0 0 rgba(245,185,66,.55); }
+    70% { box-shadow: 0 0 0 8px rgba(245,185,66,0); }
+    100% { box-shadow: 0 0 0 0 rgba(245,185,66,0); }
+  }
+
+  /* ---------- Layout ---------- */
+  .grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    gap: 18px;
+    padding: 18px 22px 40px;
+    max-width: 1400px; margin: 0 auto;
+    align-items: start;
+  }
+  .right { display: flex; flex-direction: column; gap: 18px; }
+  @media (max-width: 900px) {
+    .grid { grid-template-columns: 1fr; padding: 14px 14px 32px; }
+  }
+
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 16px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+  }
+  .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+  .panel-head h2 {
+    margin: 0; font-size: 13px; font-weight: 700; letter-spacing: 0.6px;
+    text-transform: uppercase; color: var(--muted);
+  }
+  .muted { color: var(--muted); font-size: 12.5px; }
+
+  /* ---------- Camera ---------- */
+  .stage {
+    position: relative; width: 100%; aspect-ratio: 4 / 3;
+    background: #05080F; border-radius: 12px; overflow: hidden;
+  }
+  .stage video {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    object-fit: cover; background: #05080F;
+  }
+  #overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .scanline {
+    position: absolute; left: 0; right: 0; top: 0; height: 2px; opacity: 0;
+    background: linear-gradient(90deg, transparent, var(--green), transparent);
+    box-shadow: 0 0 14px var(--green);
+    pointer-events: none;
+  }
+  .stage.scanning .scanline { opacity: 0.9; animation: scan 2.6s ease-in-out infinite; }
+  @keyframes scan { 0% { top: 2%; } 50% { top: 98%; } 100% { top: 2%; } }
+
+  .placeholder {
+    position: absolute; inset: 0; z-index: 2;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 10px; text-align: center; padding: 20px;
+    background: radial-gradient(circle at 50% 40%, #0F1730, #05080F 75%);
+  }
+  .placeholder[hidden] { display: none; }
+  .placeholder .cam-icon { font-size: 44px; }
+  .placeholder p { margin: 0; color: var(--muted); font-size: 13px; }
+
+  .camera-controls { display: flex; align-items: center; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
+
+  .btn {
+    border: 1px solid var(--line); background: var(--panel-2); color: var(--text);
+    padding: 10px 16px; border-radius: 10px; font: 600 13px "Inter", sans-serif;
+    cursor: pointer; transition: transform .12s ease, background .2s ease, border-color .2s ease;
+  }
+  .btn:hover { transform: translateY(-1px); border-color: #3a4670; }
+  .btn:active { transform: translateY(0); }
+  .btn.primary { background: var(--green); border-color: transparent; color: #04140A; }
+  .btn.ghost { background: transparent; }
+  .btn.small { padding: 7px 11px; font-size: 12px; border-radius: 8px; }
+  .btn[hidden] { display: none; }
+
+  /* ---------- Result ---------- */
+  .result-body { display: flex; flex-direction: column; gap: 14px; }
+  .result-body[hidden] { display: none; }
+  .empty { color: var(--muted); font-size: 13px; padding: 18px 4px; text-align: center; }
+  .empty[hidden] { display: none; }
+  .result-title { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+  #product { font-size: 24px; font-weight: 800; letter-spacing: -0.3px; }
+  .score-wrap { display: flex; align-items: center; gap: 14px; }
+  .score-num { font-size: 30px; font-weight: 800; line-height: 1; white-space: nowrap; }
+  .score-num small { font-size: 12px; color: var(--muted); font-weight: 600; margin-left: 2px; }
+  .score-bar { flex: 1; height: 10px; background: #0B1226; border-radius: 999px; overflow: hidden; }
+  #scoreFill {
+    height: 100%; width: 0; border-radius: 999px;
+    background: linear-gradient(90deg, var(--green), #4ADE80);
+    transition: width .5s ease;
+  }
+  .metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .metric { background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+  .metric label {
+    display: block; font-size: 11px; color: var(--muted);
+    text-transform: uppercase; letter-spacing: 0.4px; margin-bottom: 4px;
+  }
+  .metric b { font-size: 15px; font-weight: 700; }
+
+  .badge {
+    font-size: 11px; font-weight: 700; padding: 5px 10px; border-radius: 999px;
+    border: 1px solid var(--line); background: var(--panel-2); color: var(--muted);
+    white-space: nowrap;
+  }
+  .badge.A { color: var(--green); border-color: rgba(34,197,94,.4); background: rgba(34,197,94,.12); }
+  .badge.B { color: var(--amber); border-color: rgba(245,185,66,.4); background: rgba(245,185,66,.12); }
+  .badge.C { color: var(--red); border-color: rgba(248,113,113,.4); background: rgba(248,113,113,.12); }
+
+  /* ---------- Bins ---------- */
+  .bins { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .bin {
+    position: relative; border-radius: 14px; padding: 14px 12px; text-align: center;
+    border: 1px solid var(--line); background: var(--panel-2); overflow: hidden;
+    transition: transform .2s ease, box-shadow .2s ease;
+  }
+  .bin-name { font-size: 20px; font-weight: 800; }
+  .bin-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .bin-count { font-size: 26px; font-weight: 800; margin-top: 6px; }
+  .bin.b1 { border-color: rgba(34,197,94,.45); }
+  .bin.b1 .bin-name, .bin.b1 .bin-count { color: var(--green); }
+  .bin.b2 { border-color: rgba(245,185,66,.45); }
+  .bin.b2 .bin-name, .bin.b2 .bin-count { color: var(--amber); }
+  .bin.b3 { border-color: rgba(248,113,113,.45); }
+  .bin.b3 .bin-name, .bin.b3 .bin-count { color: var(--red); }
+  .bin.pop { transform: scale(1.06); box-shadow: 0 0 26px rgba(232,237,247,.18); }
+
+  /* ---------- Audit table ---------- */
+  .table-wrap { max-height: 240px; overflow: auto; border-radius: 10px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  thead th {
+    position: sticky; top: 0; z-index: 1;
+    text-align: left; font-size: 11px; letter-spacing: 0.4px; text-transform: uppercase;
+    color: var(--muted); background: var(--panel); padding: 8px 6px;
+    border-bottom: 1px solid var(--line);
+  }
+  tbody td { padding: 8px 6px; border-bottom: 1px solid rgba(38,48,77,.5); }
+  tbody tr:last-child td { border-bottom: none; }
+  .g { display: inline-block; padding: 2px 8px; border-radius: 999px; font-weight: 700; font-size: 11px; }
+  .g.A { color: var(--green); background: rgba(34,197,94,.14); }
+  .g.B { color: var(--amber); background: rgba(245,185,66,.14); }
+  .g.C { color: var(--red); background: rgba(248,113,113,.14); }
+
+  /* ---------- Fly-to-bin chip ---------- */
+  .fly-layer { position: fixed; inset: 0; pointer-events: none; z-index: 50; }
+  .fly-chip {
+    position: fixed; transform: translate(-50%, -50%);
+    padding: 6px 10px; border-radius: 999px;
+    font: 700 12px "Inter", sans-serif; color: #04140A; background: var(--green);
+    white-space: nowrap;
+    transition: transform .7s cubic-bezier(.2,.8,.2,1), opacity .7s ease;
+    will-change: transform, opacity;
+  }
+  .fly-chip.B { background: var(--amber); }
+  .fly-chip.C { background: var(--red); }
+
+  /* ---------- Reduced motion ---------- */
+  @media (prefers-reduced-motion: reduce) {
+    .scanline { display: none !important; }
+    .pill .dot { animation: none !important; }
+    .btn, #scoreFill, .bin, .fly-chip {
+      transition-duration: 0.001ms !important;
+    }
+    * { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; }
+  }
+</style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo">◆</span>
+      QuickPick <span class="accent">AI</span>
+    </div>
+    <div id="statusPill" class="pill loading"><span class="dot"></span><span id="statusText">Connecting…</span></div>
+  </header>
+
+  <main class="grid">
+    <!-- Left: camera -->
+    <section class="panel">
+      <div class="panel-head">
+        <h2>Live camera</h2>
+        <span id="fps" class="muted"></span>
+      </div>
+      <div id="stage" class="stage">
+        <video id="video" playsinline muted autoplay></video>
+        <canvas id="overlay"></canvas>
+        <div class="scanline"></div>
+        <div id="placeholder" class="placeholder">
+          <div class="cam-icon">📷</div>
+          <p>Camera is off</p>
+          <button id="startBtn" class="btn primary">Start camera</button>
+        </div>
+      </div>
+      <div class="camera-controls">
+        <button id="stopBtn" class="btn ghost" hidden>Stop</button>
+        <button id="flipBtn" class="btn ghost" hidden>Flip camera</button>
+        <span id="hint" class="muted">Point at a fruit or vegetable</span>
+      </div>
+    </section>
+
+    <!-- Right: result + sorting + audit -->
+    <section class="right">
+      <!-- Current item -->
+      <div class="panel">
+        <div class="panel-head">
+          <h2>Current item</h2>
+          <span id="gradeBadge" class="badge">—</span>
+        </div>
+        <div id="resultEmpty" class="empty">No item detected yet</div>
+        <div id="resultBody" class="result-body" hidden>
+          <div class="result-title">
+            <span id="product">—</span>
+            <span id="confidence" class="muted"></span>
+          </div>
+          <div class="score-wrap">
+            <div class="score-num"><span id="score">0</span><small>/100</small></div>
+            <div class="score-bar"><div id="scoreFill"></div></div>
+          </div>
+          <div class="metrics">
+            <div class="metric"><label>Defect</label><b id="defect">—</b></div>
+            <div class="metric"><label>Price</label><b id="price">—</b></div>
+            <div class="metric"><label>Profit</label><b id="profit">—</b></div>
+            <div class="metric"><label>Colour / shape</label><b id="look">—</b></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Sorting bins -->
+      <div class="panel">
+        <div class="panel-head">
+          <h2>Sorting bins</h2>
+          <span id="sortedCount" class="muted">0 sorted</span>
+        </div>
+        <div class="bins">
+          <div class="bin b1" data-bin="B1"><div class="bin-name">B1</div><div class="bin-sub">Premium</div><div class="bin-count" id="count-B1">0</div></div>
+          <div class="bin b2" data-bin="B2"><div class="bin-name">B2</div><div class="bin-sub">Standard</div><div class="bin-count" id="count-B2">0</div></div>
+          <div class="bin b3" data-bin="B3"><div class="bin-name">B3</div><div class="bin-sub">Low grade</div><div class="bin-count" id="count-B3">0</div></div>
+        </div>
+      </div>
+
+      <!-- Audit trail -->
+      <div class="panel">
+        <div class="panel-head">
+          <h2>Audit trail</h2>
+          <button id="csvBtn" class="btn small">Download CSV</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Time</th><th>Item</th><th>Grade</th><th>Score</th><th>Bin</th></tr>
+            </thead>
+            <tbody id="auditBody">
+              <tr><td colspan="5" class="muted">Sorted items will appear here</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="flyLayer" class="fly-layer"></div>
+
+<script>
+(function () {
+  "use strict";
+
+  const $ = (id) => document.getElementById(id);
+  const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  const state = {
+    stream: null,
+    running: false,
+    inFlight: false,
+    timer: null,
+    facing: "environment",
+  };
+
+  const boxes = new Map();          // id -> smoothed box + meta
+  const sortedSeen = new Set();     // ids already counted/sorted
+  const counts = { B1: 0, B2: 0, B3: 0 };
+  const auditRows = [];             // real sorted items for CSV fallback
+
+  const cap = document.createElement("canvas");
+
+  const gradeClass = (g) => (g === "A" ? "A" : g === "B" ? "B" : "C");
+  const esc = (v) => String(v == null ? "" : v)
+    .replaceAll("&", "&amp;").replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+
+  // ---------- Status ----------
+  function setStatus(mode, text) {
+    const pill = $("statusPill");
+    if (!pill) return;
+    pill.className = "pill " + mode;
+    $("statusText").textContent = text;
+  }
+
+  async function checkHealth() {
+    try {
+      const r = await fetch("/api/health", { cache: "no-store" });
+      const d = await r.json();
+      if (d.engine_ready) setStatus("ready", "AI ready");
+      else setStatus("loading", "Loading AI…");
+    } catch (e) {
+      setStatus("down", "Backend offline");
+    }
+  }
+
+  // ---------- Camera ----------
+  async function startCamera() {
+    if (state.running) return;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      $("hint").textContent = "Camera needs localhost or HTTPS";
+      setStatus("down", "Camera unavailable");
+      return;
+    }
+    try {
+      state.stream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: { ideal: state.facing },
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+        },
+        audio: false,
+      });
+    } catch (e) {
+      $("hint").textContent = "Camera blocked: " + e.name;
+      setStatus("down", "Camera blocked");
+      return;
+    }
+
+    const v = $("video");
+    v.srcObject = state.stream;
+    try { await v.play(); } catch (e) { /* autoplay guard */ }
+
+    state.running = true;
+    $("placeholder").hidden = true;
+    $("startBtn").hidden = true;
+    $("stopBtn").hidden = false;
+    $("flipBtn").hidden = false;
+    $("stage").classList.add("scanning");
+    $("hint").textContent = "Scanning…";
+    setStatus("ready", "Scanning");
+
+    if (state.timer) clearInterval(state.timer);
+    state.timer = setInterval(captureAndDetect, 320);
+    captureAndDetect();
+  }
+
+  function stopCamera() {
+    if (state.timer) clearInterval(state.timer);
+    state.timer = null;
+    if (state.stream) state.stream.getTracks().forEach((t) => t.stop());
+    state.stream = null;
+    state.running = false;
+
+    const v = $("video");
+    if (v) v.srcObject = null;
+    boxes.clear();
+    clearOverlay();
+
+    $("placeholder").hidden = false;
+    $("startBtn").hidden = false;
+    $("stopBtn").hidden = true;
+    $("flipBtn").hidden = true;
+    $("stage").classList.remove("scanning");
+    $("hint").textContent = "Point at a fruit or vegetable";
+    $("fps").textContent = "";
+    renderResult(null);
+    setStatus("ready", "AI ready");
+  }
+
+  async function flipCamera() {
+    state.facing = state.facing === "environment" ? "user" : "environment";
+    if (state.running) {
+      stopCamera();
+      await startCamera();
+    }
+  }
+
+  // ---------- Frame capture + API ----------
+  async function captureAndDetect() {
+    if (!state.running || state.inFlight) return;
+    const v = $("video");
+    if (!v || !v.videoWidth) return;
+
+    state.inFlight = true;
+    try {
+      const w = 640;
+      const h = Math.max(1, Math.round((640 * v.videoHeight) / v.videoWidth));
+      if (cap.width !== w) cap.width = w;
+      if (cap.height !== h) cap.height = h;
+      cap.getContext("2d").drawImage(v, 0, 0, w, h);
+
+      const blob = await new Promise((resolve) => cap.toBlob(resolve, "image/jpeg", 0.72));
+      if (!blob) return;
+
+      const r = await fetch("/detect", {
+        method: "POST",
+        headers: { "Content-Type": "image/jpeg" },
+        body: blob,
+      });
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      const data = await r.json();
+      handleDetections(data.detections || []);
+    } catch (e) {
+      setStatus("down", "AI error — retrying");
+    } finally {
+      state.inFlight = false;
+    }
+  }
+
+  // ---------- Detections ----------
+  function handleDetections(list) {
+    const now = performance.now();
+    const seen = new Set();
+    let best = null;
+
+    for (const d of list) {
+      if (!d || !d.box || d.box.length !== 4) continue;
+      seen.add(d.id);
+      upsertBox(d, now);
+      if (!best || d.confidence > best.confidence) best = d;
+
+      if (d.sorted && !sortedSeen.has(d.id)) {
+        sortedSeen.add(d.id);
+        counts[d.bin] = (counts[d.bin] || 0) + 1;
+        updateCounts();
+        addAuditRow(d);
+        flyToBin(d);
+      }
+    }
+
+    for (const [id, b] of boxes) {
+      if (!seen.has(id) && now - b.lastSeen > 900) boxes.delete(id);
+    }
+
+    renderResult(best);
+  }
+
+  function upsertBox(d, now) {
+    const [x, y, w, h] = d.box;
+    const existing = boxes.get(d.id);
+    if (!existing) {
+      boxes.set(d.id, {
+        cx: x, cy: y, cw: w, ch: h,
+        tx: x, ty: y, tw: w, th: h,
+        grade: d.grade, product: d.product,
+        confidence: d.confidence, lastSeen: now,
+      });
+    } else {
+      existing.tx = x; existing.ty = y; existing.tw = w; existing.th = h;
+      existing.grade = d.grade; existing.product = d.product;
+      existing.confidence = d.confidence; existing.lastSeen = now;
+    }
+  }
+
+  // ---------- Overlay drawing (smooth boxes) ----------
+  const ease = 0.28;
+
+  function rr(ctx, x, y, w, h, r) {
+    r = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  function clearOverlay() {
+    const c = $("overlay");
+    if (c) c.getContext("2d").clearRect(0, 0, c.width, c.height);
+  }
+
+  function drawLoop() {
+    const stage = $("stage");
+    const v = $("video");
+    const c = $("overlay");
+    if (!stage || !c) { requestAnimationFrame(drawLoop); return; }
+
+    const rect = stage.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    const cw = Math.max(1, Math.round(rect.width * dpr));
+    const ch = Math.max(1, Math.round(rect.height * dpr));
+    if (c.width !== cw || c.height !== ch) { c.width = cw; c.height = ch; }
+
+    const ctx = c.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, rect.width, rect.height);
+
+    if (state.running && v && v.videoWidth) {
+      const vw = v.videoWidth, vh = v.videoHeight;
+      const scale = Math.max(rect.width / vw, rect.height / vh);
+      const dw = vw * scale, dh = vh * scale;
+      const ox = (rect.width - dw) / 2, oy = (rect.height - dh) / 2;
+
+      for (const b of boxes.values()) {
+        const k = reduceMotion ? 1 : ease;
+        b.cx += (b.tx - b.cx) * k;
+        b.cy += (b.ty - b.cy) * k;
+        b.cw += (b.tw - b.cw) * k;
+        b.ch += (b.th - b.ch) * k;
+
+        const px = ox + b.cx * dw;
+        const py = oy + b.cy * dh;
+        const pw = b.cw * dw;
+        const ph = b.ch * dh;
+        const color = b.grade === "A" ? "#22C55E" : b.grade === "B" ? "#F5B942" : "#F87171";
+
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2.5;
+        ctx.lineJoin = "round";
+        rr(ctx, px, py, pw, ph, 10);
+        ctx.stroke();
+
+        const label = `${b.product} ${Math.round(b.confidence * 100)}%`;
+        ctx.font = "600 12px Inter, sans-serif";
+        const tw = ctx.measureText(label).width + 14;
+        const ly = Math.max(0, py - 22);
+        ctx.fillStyle = color;
+        rr(ctx, px, ly, tw, 20, 8);
+        ctx.fill();
+        ctx.fillStyle = "#04140A";
+        ctx.textBaseline = "middle";
+        ctx.fillText(label, px + 7, ly + 10);
+      }
+    }
+
+    requestAnimationFrame(drawLoop);
+  }
+
+  // ---------- Result card ----------
+  function renderResult(det) {
+    if (!det) {
+      $("resultEmpty").hidden = false;
+      $("resultBody").hidden = true;
+      $("gradeBadge").textContent = "—";
+      $("gradeBadge").className = "badge";
+      return;
+    }
+    $("resultEmpty").hidden = true;
+    $("resultBody").hidden = false;
+
+    $("product").textContent = det.product;
+    $("confidence").textContent = Math.round(det.confidence * 100) + "% confidence";
+    $("gradeBadge").textContent = "Grade " + det.grade;
+    $("gradeBadge").className = "badge " + gradeClass(det.grade);
+
+    const score = Math.max(0, Math.min(100, Number(det.score) || 0));
+    $("score").textContent = Math.round(score);
+    $("scoreFill").style.width = score + "%";
+
+    $("defect").textContent = (Number(det.defect) || 0).toFixed(1) + "%";
+    $("price").textContent = "₹" + (Number(det.price) || 0).toFixed(1);
+    $("profit").textContent = "₹" + (Number(det.profit) || 0).toFixed(1);
+    $("look").textContent = (det.colour || "—") + " / " + (det.shape || "—");
+  }
+
+  // ---------- Bins + fly animation ----------
+  function updateCounts() {
+    $("count-B1").textContent = counts.B1;
+    $("count-B2").textContent = counts.B2;
+    $("count-B3").textContent = counts.B3;
+    const total = counts.B1 + counts.B2 + counts.B3;
+    $("sortedCount").textContent = total + " sorted";
+  }
+
+  function flyToBin(det) {
+    const bin = document.querySelector('.bin[data-bin="' + det.bin + '"]');
+    if (bin) {
+      bin.classList.add("pop");
+      setTimeout(() => bin.classList.remove("pop"), 520);
+    }
+    if (reduceMotion || !bin) return;
+
+    const from = $("gradeBadge").getBoundingClientRect();
+    const to = bin.getBoundingClientRect();
+    if (!from.width || !to.width) return;
+
+    const chip = document.createElement("div");
+    chip.className = "fly-chip " + gradeClass(det.grade);
+    chip.textContent = det.product;
+    chip.style.left = from.left + from.width / 2 + "px";
+    chip.style.top = from.top + from.height / 2 + "px";
+    $("flyLayer").appendChild(chip);
+
+    const dx = to.left + to.width / 2 - (from.left + from.width / 2);
+    const dy = to.top + to.height / 2 - (from.top + from.height / 2);
+
+    requestAnimationFrame(() => {
+      chip.style.transform =
+        "translate(calc(-50% + " + dx + "px), calc(-50% + " + dy + "px)) scale(0.55)";
+      chip.style.opacity = "0.15";
+    });
+    setTimeout(() => chip.remove(), 760);
+  }
+
+  // ---------- Audit ----------
+  function addAuditRow(det) {
+    const time = new Date().toLocaleTimeString();
+    auditRows.push({
+      time,
+      product: det.product,
+      grade: det.grade,
+      score: Math.round(det.score),
+      bin: det.bin,
+    });
+
+    const body = $("auditBody");
+    if (body.querySelector("td[colspan]")) body.innerHTML = "";
+    const tr = document.createElement("tr");
+    tr.innerHTML =
+      "<td>" + esc(time) + "</td>" +
+      "<td>" + esc(det.product) + "</td>" +
+      '<td><span class="g ' + gradeClass(det.grade) + '">' + esc(det.grade) + "</span></td>" +
+      "<td>" + Math.round(det.score) + "</td>" +
+      "<td>" + esc(det.bin) + "</td>";
+    body.prepend(tr);
+    while (body.children.length > 25) body.lastElementChild.remove();
+  }
+
+  function saveBlob(blob, name) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  }
+
+  const csvCell = (v) => {
+    const s = String(v == null ? "" : v);
+    return /[",\r\n]/.test(s) ? '"' + s.replaceAll('"', '""') + '"' : s;
+  };
+
+  async function downloadCsv() {
+    try {
+      const r = await fetch("/api/audit.csv", { cache: "no-store" });
+      if (!r.ok) throw new Error("no server csv");
+      const text = await r.text();
+      const lines = text.trim().split(/\r?\n/);
+      if (lines.length > 1) {
+        saveBlob(new Blob([text], { type: "text/csv" }), "quickpick_audit.csv");
+        return;
+      }
+      throw new Error("empty");
+    } catch (e) {
+      // Fallback to the real rows collected this session.
+      const rows = [["time", "product", "grade", "score", "bin"]];
+      for (const r of auditRows) rows.push([r.time, r.product, r.grade, r.score, r.bin]);
+      const csv = rows.map((row) => row.map(csvCell).join(",")).join("\r\n");
+      saveBlob(new Blob([csv], { type: "text/csv" }), "quickpick_audit.csv");
+    }
+  }
+
+  // ---------- Wire up ----------
+  $("startBtn").addEventListener("click", startCamera);
+  $("stopBtn").addEventListener("click", stopCamera);
+  $("flipBtn").addEventListener("click", flipCamera);
+  $("csvBtn").addEventListener("click", downloadCsv);
+  window.addEventListener("beforeunload", stopCamera);
+
+  checkHealth();
+  setInterval(checkHealth, 15000);
+  requestAnimationFrame(drawLoop);
+})();
+</script>
+</body>
+</html>

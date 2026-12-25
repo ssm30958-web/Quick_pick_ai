@@ -1,0 +1,13 @@
+# QuickPick AI / Smart Produce AI runtime dependencies (Python 3.13)
+numpy==2.5.3
+opencv-python==5.0.0.93
+opencv-contrib-python==5.0.0.93
+pillow==12.3.0
+PyYAML==6.0.3
+streamlit==1.64.0
+streamlit-webrtc==0.78.1
+av==17.1.0
+ultralytics==8.4.165
+torch==2.11.0
+torchvision==0.26.0
+transformers==5.17.0
